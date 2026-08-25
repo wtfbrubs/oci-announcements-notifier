@@ -1,0 +1,38 @@
+# Exemplo de configuração — copie para config.yaml e preencha.
+# Nunca comitar config.yaml com credenciais reais.
+
+# Janela (em dias) pra frente pra procurar anúncios de manutenção.
+# Anúncios com timeOneValue dentro de now..now+lookahead_days serão notificados.
+lookahead_days: 14
+
+# Diretório local para persistir estado de dedup (announcements já notificados).
+# Cada tenancy tem seu próprio arquivo JSON dentro deste diretório.
+# Em Kubernetes, montar como emptyDir + PVC, ou usar OCI Object Storage no futuro.
+state_dir: /var/lib/oci-notifier
+
+tenancies:
+  - name: nativos
+    # OCID do tenancy
+    tenancy_ocid: ocid1.tenancy.oc1..xxxxx
+    # OCID do usuário CI com policy de leitura de announcements
+    user_ocid: ocid1.user.oc1..xxxxx
+    # Fingerprint da API key
+    fingerprint: aa:bb:cc:dd:ee:ff:...
+    # Region do endpoint de announcements (normalmente a home region)
+    region: sa-saopaulo-1
+    # Caminho para a chave privada PEM (montada como secret em k8s)
+    private_key_path: /etc/oci/nativos.pem
+    # Webhook do canal Teams onde as notificações chegam
+    teams_webhook_url: https://outlook.office.com/webhook/xxxxx
+    # Filtro opcional: tipos de anúncio para notificar.
+    # Padrão (se omitido): ACTION_REQUIRED, EMERGENCY_CHANGE, EMERGENCY_MAINTENANCE, PLANNED_CHANGE
+    announcement_types:
+      - ACTION_REQUIRED
+      - EMERGENCY_CHANGE
+      - EMERGENCY_MAINTENANCE
+      - PLANNED_CHANGE
+
+  # Adicione mais tenancies aqui — cada uma independente.
+  # - name: outra-conta
+  #   tenancy_ocid: ...
+  #   ...
