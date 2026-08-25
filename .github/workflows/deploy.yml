@@ -1,0 +1,127 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Tag da imagem (ex: latest, v0.3.0, sha-abcdef1)"
+        required: true
+        default: "latest"
+      dry_run:
+        description: "Rodar apenas kubectl diff (não aplica)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup OCI CLI
+        run: |
+          mkdir -p ~/.oci
+          echo '${{ secrets.OCI_PRIVATE_KEY }}' > ~/.oci/api.pem
+          chmod 600 ~/.oci/api.pem
+          cat > ~/.oci/config <<EOF
+          [DEFAULT]
+          user=${{ secrets.OCI_USER_OCID }}
+          fingerprint=${{ secrets.OCI_FINGERPRINT }}
+          tenancy=${{ secrets.OCI_TENANCY_OCID }}
+          region=${{ secrets.OCI_REGION }}
+          key_file=~/.oci/api.pem
+          EOF
+          chmod 600 ~/.oci/config
+          pip install --quiet oci-cli
+          oci --version
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Generate kubeconfig for OKE
+        run: |
+          mkdir -p ~/.kube
+          oci ce cluster create-kubeconfig \
+            --cluster-id ${{ secrets.OCI_CLUSTER_OCID }} \
+            --file ~/.kube/config \
+            --region ${{ secrets.OCI_REGION }} \
+            --token-version 2.0.0
+          chmod 600 ~/.kube/config
+          kubectl cluster-info
+
+      - name: Apply namespace
+        run: kubectl apply -f deploy/k8s/namespace.yaml
+
+      - name: Apply globals ConfigMap
+        run: kubectl apply -f deploy/k8s/configmap-globals.yaml
+
+      - name: Build tenancies ConfigMap
+        run: |
+          ARGS=""
+          for f in deploy/k8s/tenancies/*.yaml; do
+            name=$(basename "$f" .yaml)
+            ARGS="$ARGS --from-file=${name}.yaml=$f"
+          done
+          kubectl -n oci-notifier create configmap oci-notifier-tenancies $ARGS \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Build tenancies Secret
+        env:
+          # Adicione novos pares aqui ao cadastrar tenancy (convenção: <NAME>_PEM_B64 + <NAME>_WEBHOOK).
+          NATIVOS_PEM_B64: ${{ secrets.NATIVOS_PEM_B64 }}
+          NATIVOS_WEBHOOK: ${{ secrets.NATIVOS_WEBHOOK }}
+        run: |
+          tmpdir=$(mktemp -d)
+          trap "rm -rf $tmpdir" EXIT
+          ARGS=""
+          for f in deploy/k8s/tenancies/*.yaml; do
+            name=$(basename "$f" .yaml)
+            var_upper=$(echo "$name" | tr 'a-z-' 'A-Z_')
+            pem_var="${var_upper}_PEM_B64"
+            webhook_var="${var_upper}_WEBHOOK"
+            pem_val="${!pem_var:-}"
+            webhook_val="${!webhook_var:-}"
+            if [ -z "$pem_val" ] || [ -z "$webhook_val" ]; then
+              echo "MISSING GH secret for tenancy '$name' (esperado: $pem_var e $webhook_var)"
+              exit 1
+            fi
+            echo "$pem_val" | base64 -d > "$tmpdir/$name.pem"
+            printf '%s' "$webhook_val" > "$tmpdir/$name.webhook"
+            ARGS="$ARGS --from-file=${name}.pem=$tmpdir/$name.pem"
+            ARGS="$ARGS --from-file=${name}.webhook=$tmpdir/$name.webhook"
+          done
+          kubectl -n oci-notifier create secret generic oci-notifier-secrets $ARGS \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Render CronJob with image tag
+        run: |
+          sed "s|image: ghcr.io/wtfbrubs/oci-announcements-notifier:.*|image: ghcr.io/wtfbrubs/oci-announcements-notifier:${{ inputs.image_tag }}|" \
+            deploy/k8s/cronjob.yaml > /tmp/cronjob.rendered.yaml
+          grep 'image:' /tmp/cronjob.rendered.yaml
+
+      - name: Diff (dry-run)
+        if: ${{ inputs.dry_run }}
+        run: kubectl diff -f /tmp/cronjob.rendered.yaml || true
+
+      - name: Apply CronJob
+        if: ${{ !inputs.dry_run }}
+        run: kubectl apply -f /tmp/cronjob.rendered.yaml
+
+      - name: Trigger smoke test job
+        if: ${{ !inputs.dry_run }}
+        run: |
+          JOBNAME="deploy-smoke-$(date +%s)"
+          kubectl -n oci-notifier create job --from=cronjob/oci-announcements-notifier "$JOBNAME"
+          echo "Waiting for smoke test to complete..."
+          kubectl -n oci-notifier wait --for=condition=complete --timeout=90s "job/$JOBNAME" || {
+            echo "Job did not complete in time. Logs:"
+            kubectl -n oci-notifier logs "job/$JOBNAME" --tail=50
+            exit 1
+          }
+          echo "Smoke test logs:"
+          kubectl -n oci-notifier logs "job/$JOBNAME"

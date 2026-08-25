@@ -1,0 +1,24 @@
+# Exemplo — copie para tenancies/<nome>.yaml em produção (via CI/Secret).
+# Um arquivo por tenancy. Adicionar uma nova = criar um arquivo, sem editar código.
+
+name: nativos
+tenancy_ocid: ocid1.tenancy.oc1..xxxxx
+user_ocid: ocid1.user.oc1..xxxxx
+fingerprint: "aa:bb:cc:dd:ee:ff:..."
+region: sa-saopaulo-1
+private_key_path: /etc/oci/nativos.pem
+
+notifier:
+  type: discord                                # ou "teams"
+  # Em prod: preferir webhook_url_file (Secret mounted como arquivo).
+  webhook_url_file: /etc/oci/nativos.webhook
+  # Em dev local: pode setar webhook_url literal.
+  # webhook_url: https://discord.com/api/webhooks/xxxxx/yyyyy
+  username: OCI Announcements                  # opcional (default: "OCI Announcements")
+
+# Opcional — default são os 4 principais.
+# announcement_types:
+#   - ACTION_REQUIRED
+#   - EMERGENCY_CHANGE
+#   - EMERGENCY_MAINTENANCE
+#   - PLANNED_CHANGE

@@ -4,7 +4,7 @@ metadata:
   name: oci-announcements-notifier
   namespace: oci-notifier
 spec:
-  # A cada 30 minutos. Se mudar aqui, ajuste também o lookback no config.yaml
+  # A cada 30 minutos. Se mudar aqui, ajuste também o lookback no configmap-globals.yaml
   # (deve ser: intervalo + margem, ex: 30m + 5m = 35m).
   schedule: "*/30 * * * *"
   concurrencyPolicy: Forbid
@@ -26,11 +26,13 @@ spec:
               type: RuntimeDefault
           containers:
             - name: notifier
-              image: ghcr.io/wtfbrubs/oci-announcements-notifier:v0.2.0
-              imagePullPolicy: IfNotPresent
+              image: ghcr.io/wtfbrubs/oci-announcements-notifier:latest
+              imagePullPolicy: Always
               args:
                 - -config
                 - /etc/notifier/config.yaml
+                - -tenancies-dir
+                - /etc/notifier/tenancies
                 - -log-format
                 - json
               resources:
@@ -46,17 +48,27 @@ spec:
                 capabilities:
                   drop: ["ALL"]
               volumeMounts:
-                - name: config
-                  mountPath: /etc/notifier
+                - name: globals
+                  mountPath: /etc/notifier/config.yaml
+                  subPath: config.yaml
                   readOnly: true
-                - name: oci-keys
+                - name: tenancies
+                  mountPath: /etc/notifier/tenancies
+                  readOnly: true
+                - name: oci-secrets
                   mountPath: /etc/oci
                   readOnly: true
           volumes:
-            - name: config
+            - name: globals
               configMap:
                 name: oci-notifier-config
-            - name: oci-keys
+                items:
+                  - key: config.yaml
+                    path: config.yaml
+            - name: tenancies
+              configMap:
+                name: oci-notifier-tenancies
+            - name: oci-secrets
               secret:
                 secretName: oci-notifier-secrets
                 defaultMode: 0440

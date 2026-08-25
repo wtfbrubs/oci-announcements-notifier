@@ -1,49 +1,71 @@
 # Deploy em Kubernetes
 
-Aplicação **totalmente stateless** — não há PVC, ConfigMap ou objeto externo persistente. Dedup é feito via janela temporal (`lookback`) contra o `TimeCreated` do anúncio. Trocou o intervalo do CronJob? Ajuste `lookback` no ConfigMap.
+Aplicação **stateless** — não há PVC, banco ou objeto externo persistente. Dedup por janela temporal (`lookback`).
 
-## Ordem de apply
+## Layout de recursos
+
+- `namespace.yaml` — namespace `oci-notifier`.
+- `configmap-globals.yaml` — só `lookahead_days` e `lookback` (não contém segredo).
+- `tenancies/*.yaml` — 1 arquivo por tenancy, non-secret (OCIDs, region, tipo de notifier).
+- `cronjob.yaml` — schedule + spec do pod. Não muda quando adiciona tenancy.
+
+Recursos gerados no cluster (não são checked-in por conterem segredos):
+- ConfigMap `oci-notifier-tenancies` — gerado a partir de `tenancies/*.yaml`.
+- Secret `oci-notifier-secrets` — 1 par por tenancy: `<name>.pem` + `<name>.webhook`, injetados via CI secrets.
+
+## Deploy via GitHub Actions (recomendado)
+
+Ver `.github/workflows/deploy.yml`. Adiciona tenancy nova:
+
+1. Criar `deploy/k8s/tenancies/<nome>.yaml` (baseado em `nativos.yaml`).
+2. No GitHub → Settings → Secrets and variables → Actions, criar:
+   - `<NOME_UPPER>_PEM_B64` (conteúdo da PEM em base64)
+   - `<NOME_UPPER>_WEBHOOK` (URL do webhook Discord/Teams)
+3. No `deploy.yml`, adicionar as duas linhas no bloco `env:` do step "Build secrets".
+4. Commit + push. Rodar o workflow "Deploy" via `workflow_dispatch`.
+
+## Deploy manual (bootstrap / debug)
 
 ```bash
-# 1. Namespace
 kubectl apply -f namespace.yaml
+kubectl apply -f configmap-globals.yaml
 
-# 2. Secret com a(s) chave(s) PEM da API OCI — NUNCA comitar o resultado
-kubectl -n oci-notifier create secret generic oci-notifier-secrets \
-  --from-file=nativos.pem=/path/para/nativos.pem \
-  --dry-run=client -o yaml > /tmp/secret.yaml
-kubectl apply -f /tmp/secret.yaml && rm /tmp/secret.yaml
-
-# 3. ConfigMap — editar substituindo os REPLACE_*, ou gerar via --from-file:
-kubectl -n oci-notifier create configmap oci-notifier-config \
-  --from-file=config.yaml=./meu-config.yaml \
+# ConfigMap de tenancies (a partir dos arquivos non-secret em tenancies/)
+kubectl -n oci-notifier create configmap oci-notifier-tenancies \
+  $(for f in tenancies/*.yaml; do echo --from-file=$(basename $f)=$f; done) \
   --dry-run=client -o yaml | kubectl apply -f -
 
-# 4. CronJob
+# Secret com PEM + webhook (manual — em produção use o workflow)
+kubectl -n oci-notifier create secret generic oci-notifier-secrets \
+  --from-file=nativos.pem=/path/to/nativos.pem \
+  --from-literal=nativos.webhook="https://discord.com/api/webhooks/xxx" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
 kubectl apply -f cronjob.yaml
 ```
 
 ## Testar sem esperar o cron
-
-Dispara uma execução manual:
 
 ```bash
 kubectl -n oci-notifier create job --from=cronjob/oci-announcements-notifier manual-$(date +%s)
 kubectl -n oci-notifier logs -l job-name=manual-<timestamp> -f
 ```
 
-## Dry-run em produção
+## Backfill (após outage)
 
-Editar `cronjob.yaml`, adicionar `-dry-run` nos `args`, aplicar. Os payloads aparecem no log ao invés de serem enviados.
-
-## Backfill (repriming após outage)
-
-Se o CronJob ficou parado por horas, um backfill manual traz anúncios que passaram pelo gap:
+Ver `-lookback` override — cria um Job manual com args customizados:
 
 ```bash
-kubectl -n oci-notifier run backfill --rm -it --restart=Never \
-  --image=ghcr.io/wtfbrubs/oci-announcements-notifier:latest \
-  --overrides='{"spec":{"volumes":[{"name":"config","configMap":{"name":"oci-notifier-config"}},{"name":"oci-keys","secret":{"secretName":"oci-notifier-secrets","defaultMode":256}}],"containers":[{"name":"backfill","image":"ghcr.io/wtfbrubs/oci-announcements-notifier:latest","args":["-config","/etc/notifier/config.yaml","-lookback","24h","-log-format","text"],"volumeMounts":[{"name":"config","mountPath":"/etc/notifier","readOnly":true},{"name":"oci-keys","mountPath":"/etc/oci","readOnly":true}]}]}}'
+JOBNAME="backfill-$(date +%s)"
+kubectl -n oci-notifier get cronjob oci-announcements-notifier -o json \
+  | jq --arg name "$JOBNAME" '
+      .spec.jobTemplate.spec.template.spec.containers[0].args = [
+        "-config", "/etc/notifier/config.yaml",
+        "-tenancies-dir", "/etc/notifier/tenancies",
+        "-lookback", "24h",
+        "-log-format", "text"
+      ] |
+      {apiVersion:"batch/v1", kind:"Job", metadata:{name:$name, namespace:"oci-notifier"},
+       spec: .spec.jobTemplate.spec}' \
+  | kubectl apply -f -
 ```
-
-O `-lookback 24h` sobrescreve o padrão e faz o notifier considerar anúncios criados nas últimas 24h. Ajuste conforme o gap.

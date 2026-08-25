@@ -1,0 +1,10 @@
+# Globals — não contém segredos, não muda com adição de tenancies.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oci-notifier-config
+  namespace: oci-notifier
+data:
+  config.yaml: |
+    lookahead_days: 14
+    lookback: 35m

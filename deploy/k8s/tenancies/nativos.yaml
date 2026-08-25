@@ -1,0 +1,20 @@
+# Non-secret config da tenancy Nativos.
+# PEM e webhook URL vêm do Secret oci-notifier-secrets, montado em /etc/oci/.
+# Nomes dos arquivos no Secret: <name>.pem e <name>.webhook (matcheiam o `name` abaixo).
+name: nativos
+tenancy_ocid: ocid1.tenancy.oc1..aaaaaaaa4y3sidq53ff2glx4rzawc5vpsfgq2azjjvdxe5xbuopv7ba5ih7a
+user_ocid: ocid1.user.oc1..aaaaaaaasbqwzcyphwfjitmycbpna4rqsibgglecxwcsdnhnmspfsmzphhgq
+fingerprint: "22:bf:1c:65:eb:50:bc:7a:f8:7d:dc:93:78:12:5c:25"
+region: sa-saopaulo-1
+private_key_path: /etc/oci/nativos.pem
+
+notifier:
+  type: discord
+  webhook_url_file: /etc/oci/nativos.webhook
+  username: OCI Announcements
+
+announcement_types:
+  - ACTION_REQUIRED
+  - EMERGENCY_CHANGE
+  - EMERGENCY_MAINTENANCE
+  - PLANNED_CHANGE

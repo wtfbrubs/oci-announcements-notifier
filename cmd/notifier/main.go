@@ -16,7 +16,8 @@ import (
 var version = "dev"
 
 func main() {
-	configPath := flag.String("config", "/etc/notifier/config.yaml", "path to config file")
+	configPath := flag.String("config", "/etc/notifier/config.yaml", "path to globals config file")
+	tenanciesDir := flag.String("tenancies-dir", "/etc/notifier/tenancies", "directory of per-tenancy YAML files")
 	dryRun := flag.Bool("dry-run", false, "log payloads instead of sending")
 	fake := flag.Bool("fake", false, "inject one synthetic announcement per tenancy (skips OCI API) — for validating rendering")
 	lookback := flag.Duration("lookback", 0, "override config lookback window (e.g. 35m). Only announcements created in this window are considered.")
@@ -32,7 +33,7 @@ func main() {
 	log := newLogger(*logFormat)
 	log.Info("starting", "version", version, "dry_run", *dryRun)
 
-	cfg, err := config.Load(*configPath)
+	cfg, err := config.LoadWithTenancies(*configPath, *tenanciesDir)
 	if err != nil {
 		log.Error("load config", "err", err)
 		os.Exit(1)

@@ -1,39 +1,10 @@
-# Exemplo de configuração — copie para config.yaml e preencha.
-# Nunca comitar config.yaml com credenciais reais.
+# Globals — aplicam-se a todas as tenancies.
+# Tenancies ficam em arquivos separados dentro de ./tenancies/*.yaml
+# (ver tenancies.example/nativos.yaml).
 
 # Janela pra frente onde procuramos anúncios pelo início da manutenção (TimeOneValue).
 lookahead_days: 14
 
-# Janela pra trás pelo TimeCreated do anúncio — é o mecanismo stateless de dedup.
+# Janela pra trás pelo TimeCreated do anúncio — mecanismo stateless de dedup.
 # Deve ser: intervalo do CronJob + margem (ex: 30m + 5m = 35m).
-# Trocou a schedule do CronJob? Ajuste aqui também.
 lookback: 35m
-
-tenancies:
-  # Exemplo 1: Discord (bom pra dev/homolab)
-  - name: nativos
-    tenancy_ocid: ocid1.tenancy.oc1..xxxxx
-    user_ocid: ocid1.user.oc1..xxxxx
-    fingerprint: aa:bb:cc:dd:ee:ff:...
-    region: sa-saopaulo-1                 # home region da tenancy
-    private_key_path: /etc/oci/nativos.pem
-    notifier:
-      type: discord
-      webhook_url: https://discord.com/api/webhooks/xxxxx/yyyyy
-      username: OCI Announcements         # opcional (default: "OCI Announcements")
-    announcement_types:                    # opcional (default: os 4 principais)
-      - ACTION_REQUIRED
-      - EMERGENCY_CHANGE
-      - EMERGENCY_MAINTENANCE
-      - PLANNED_CHANGE
-
-  # Exemplo 2: Teams (produção corporativa)
-  # - name: cliente-x
-  #   tenancy_ocid: ocid1.tenancy.oc1..xxxxx
-  #   user_ocid: ocid1.user.oc1..xxxxx
-  #   fingerprint: 11:22:33:...
-  #   region: us-ashburn-1
-  #   private_key_path: /etc/oci/cliente-x.pem
-  #   notifier:
-  #     type: teams
-  #     webhook_url: https://outlook.office.com/webhook/xxxxx

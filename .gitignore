@@ -19,6 +19,8 @@ go.work.sum
 config.yaml
 config.*.yaml
 !config.example.yaml
+/tenancies/
+!/tenancies.example/
 *.pem
 *.key
 
