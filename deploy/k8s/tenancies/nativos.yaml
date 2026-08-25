@@ -3,8 +3,8 @@
 # Nomes dos arquivos no Secret: <name>.pem e <name>.webhook (matcheiam o `name` abaixo).
 name: nativos
 tenancy_ocid: ocid1.tenancy.oc1..aaaaaaaa4y3sidq53ff2glx4rzawc5vpsfgq2azjjvdxe5xbuopv7ba5ih7a
-user_ocid: ocid1.user.oc1..aaaaaaaasbqwzcyphwfjitmycbpna4rqsibgglecxwcsdnhnmspfsmzphhgq
-fingerprint: "22:bf:1c:65:eb:50:bc:7a:f8:7d:dc:93:78:12:5c:25"
+user_ocid: ocid1.user.oc1..aaaaaaaa4tm6fo5c4perexlxpz6lin25tuf65sfujr7xioyqdzuwtc3wtlbq
+fingerprint: "24:96:37:7b:d6:65:5a:3b:ac:18:03:7f:58:b5:cf:61"
 region: sa-saopaulo-1
 private_key_path: /etc/oci/nativos.pem
 
