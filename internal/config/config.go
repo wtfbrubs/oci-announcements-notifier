@@ -8,9 +8,9 @@ import (
 )
 
 type Config struct {
-	LookaheadDays int        `yaml:"lookahead_days"`
-	StateDir      string     `yaml:"state_dir"`
-	Tenancies     []Tenancy  `yaml:"tenancies"`
+	LookaheadDays int       `yaml:"lookahead_days"`
+	StateDir      string    `yaml:"state_dir"`
+	Tenancies     []Tenancy `yaml:"tenancies"`
 }
 
 type Tenancy struct {
@@ -20,8 +20,16 @@ type Tenancy struct {
 	Fingerprint       string   `yaml:"fingerprint"`
 	Region            string   `yaml:"region"`
 	PrivateKeyPath    string   `yaml:"private_key_path"`
-	TeamsWebhookURL   string   `yaml:"teams_webhook_url"`
 	AnnouncementTypes []string `yaml:"announcement_types"`
+	Notifier          Notifier `yaml:"notifier"`
+}
+
+// Notifier holds the config for the pluggable delivery Sink.
+// Adding a new backend? Extend factory.go in internal/notify.
+type Notifier struct {
+	Type       string `yaml:"type"`                 // "discord" | "teams"
+	WebhookURL string `yaml:"webhook_url"`
+	Username   string `yaml:"username,omitempty"`   // discord-only, optional
 }
 
 func Load(path string) (*Config, error) {
@@ -33,10 +41,10 @@ func Load(path string) (*Config, error) {
 	if err := yaml.Unmarshal(data, &c); err != nil {
 		return nil, fmt.Errorf("parse yaml: %w", err)
 	}
+	c.applyDefaults()
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	c.applyDefaults()
 	return &c, nil
 }
 
@@ -45,6 +53,8 @@ func (c *Config) validate() error {
 		return fmt.Errorf("config: at least one tenancy required")
 	}
 	seen := map[string]bool{}
+	validTypes := map[string]bool{"discord": true, "teams": true}
+
 	for i, t := range c.Tenancies {
 		if t.Name == "" {
 			return fmt.Errorf("tenancy[%d]: name required", i)
@@ -53,17 +63,26 @@ func (c *Config) validate() error {
 			return fmt.Errorf("tenancy[%d]: duplicate name %q", i, t.Name)
 		}
 		seen[t.Name] = true
+
 		for field, val := range map[string]string{
-			"tenancy_ocid":      t.TenancyOCID,
-			"user_ocid":         t.UserOCID,
-			"fingerprint":       t.Fingerprint,
-			"region":            t.Region,
-			"private_key_path":  t.PrivateKeyPath,
-			"teams_webhook_url": t.TeamsWebhookURL,
+			"tenancy_ocid":     t.TenancyOCID,
+			"user_ocid":        t.UserOCID,
+			"fingerprint":      t.Fingerprint,
+			"region":           t.Region,
+			"private_key_path": t.PrivateKeyPath,
 		} {
 			if val == "" {
 				return fmt.Errorf("tenancy %q: %s required", t.Name, field)
 			}
+		}
+		if t.Notifier.Type == "" {
+			return fmt.Errorf("tenancy %q: notifier.type required (discord|teams)", t.Name)
+		}
+		if !validTypes[t.Notifier.Type] {
+			return fmt.Errorf("tenancy %q: notifier.type %q not supported (want: discord|teams)", t.Name, t.Notifier.Type)
+		}
+		if t.Notifier.WebhookURL == "" {
+			return fmt.Errorf("tenancy %q: notifier.webhook_url required", t.Name)
 		}
 	}
 	return nil

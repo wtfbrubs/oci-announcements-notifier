@@ -1,38 +1,34 @@
 # Exemplo de configuração — copie para config.yaml e preencha.
 # Nunca comitar config.yaml com credenciais reais.
 
-# Janela (em dias) pra frente pra procurar anúncios de manutenção.
-# Anúncios com timeOneValue dentro de now..now+lookahead_days serão notificados.
-lookahead_days: 14
-
-# Diretório local para persistir estado de dedup (announcements já notificados).
-# Cada tenancy tem seu próprio arquivo JSON dentro deste diretório.
-# Em Kubernetes, montar como emptyDir + PVC, ou usar OCI Object Storage no futuro.
-state_dir: /var/lib/oci-notifier
+lookahead_days: 14                    # janela pra frente pra procurar anúncios
+state_dir: /var/lib/oci-notifier      # persiste dedup entre execuções
 
 tenancies:
+  # Exemplo 1: Discord (bom pra dev/homolab)
   - name: nativos
-    # OCID do tenancy
     tenancy_ocid: ocid1.tenancy.oc1..xxxxx
-    # OCID do usuário CI com policy de leitura de announcements
     user_ocid: ocid1.user.oc1..xxxxx
-    # Fingerprint da API key
     fingerprint: aa:bb:cc:dd:ee:ff:...
-    # Region do endpoint de announcements (normalmente a home region)
-    region: sa-saopaulo-1
-    # Caminho para a chave privada PEM (montada como secret em k8s)
+    region: sa-saopaulo-1                 # home region da tenancy
     private_key_path: /etc/oci/nativos.pem
-    # Webhook do canal Teams onde as notificações chegam
-    teams_webhook_url: https://outlook.office.com/webhook/xxxxx
-    # Filtro opcional: tipos de anúncio para notificar.
-    # Padrão (se omitido): ACTION_REQUIRED, EMERGENCY_CHANGE, EMERGENCY_MAINTENANCE, PLANNED_CHANGE
-    announcement_types:
+    notifier:
+      type: discord
+      webhook_url: https://discord.com/api/webhooks/xxxxx/yyyyy
+      username: OCI Announcements         # opcional (default: "OCI Announcements")
+    announcement_types:                    # opcional (default: os 4 principais)
       - ACTION_REQUIRED
       - EMERGENCY_CHANGE
       - EMERGENCY_MAINTENANCE
       - PLANNED_CHANGE
 
-  # Adicione mais tenancies aqui — cada uma independente.
-  # - name: outra-conta
-  #   tenancy_ocid: ...
-  #   ...
+  # Exemplo 2: Teams (produção corporativa)
+  # - name: cliente-x
+  #   tenancy_ocid: ocid1.tenancy.oc1..xxxxx
+  #   user_ocid: ocid1.user.oc1..xxxxx
+  #   fingerprint: 11:22:33:...
+  #   region: us-ashburn-1
+  #   private_key_path: /etc/oci/cliente-x.pem
+  #   notifier:
+  #     type: teams
+  #     webhook_url: https://outlook.office.com/webhook/xxxxx

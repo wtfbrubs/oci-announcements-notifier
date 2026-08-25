@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/wtfbrubs/oci-announcements-notifier/internal/config"
+	"github.com/wtfbrubs/oci-announcements-notifier/internal/notify"
 	"github.com/wtfbrubs/oci-announcements-notifier/internal/ociclient"
 	"github.com/wtfbrubs/oci-announcements-notifier/internal/state"
-	"github.com/wtfbrubs/oci-announcements-notifier/internal/teams"
 )
 
 type Runner struct {
@@ -36,6 +36,11 @@ func (r *Runner) Run(ctx context.Context) error {
 func (r *Runner) runTenancy(ctx context.Context, t config.Tenancy) error {
 	log := r.log.With("tenancy", t.Name)
 
+	sink, err := notify.Build(t, r.dryRun, log)
+	if err != nil {
+		return err
+	}
+
 	var all []ociclient.Announcement
 	if r.fake {
 		all = []ociclient.Announcement{fakeAnnouncement(t.Name)}
@@ -53,9 +58,8 @@ func (r *Runner) runTenancy(ctx context.Context, t config.Tenancy) error {
 	}
 
 	typeAllow := toSet(t.AnnouncementTypes)
-	sender := teams.New(t.TeamsWebhookURL, t.Name, r.dryRun, log)
-
 	var sent, skipped, filtered int
+
 	for _, a := range all {
 		if _, ok := typeAllow[a.Type]; !ok {
 			filtered++
@@ -70,8 +74,8 @@ func (r *Runner) runTenancy(ctx context.Context, t config.Tenancy) error {
 			skipped++
 			continue
 		}
-		if err := sender.Send(ctx, a); err != nil {
-			log.Error("teams send failed", "id", a.ID, "err", err)
+		if err := sink.Send(ctx, a); err != nil {
+			log.Error("sink.Send failed", "sink", sink.Name(), "id", a.ID, "err", err)
 			continue
 		}
 		if !r.dryRun {
@@ -83,6 +87,7 @@ func (r *Runner) runTenancy(ctx context.Context, t config.Tenancy) error {
 	}
 
 	log.Info("tenancy done",
+		"sink", sink.Name(),
 		"total", len(all),
 		"sent", sent,
 		"skipped_seen", skipped,
