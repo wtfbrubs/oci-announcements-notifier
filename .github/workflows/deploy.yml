@@ -20,6 +20,8 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: production
+    env:
+      SUPPRESS_LABEL_WARNING: "True"
     steps:
       - uses: actions/checkout@v4
 
