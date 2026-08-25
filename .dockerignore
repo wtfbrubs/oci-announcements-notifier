@@ -1,0 +1,14 @@
+.git/
+.github/
+bin/
+dist/
+*.md
+!README.md
+config.yaml
+config.*.yaml
+!config.example.yaml
+*.pem
+*.key
+.vscode/
+.idea/
+.DS_Store

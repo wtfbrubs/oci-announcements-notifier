@@ -1,0 +1,67 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: oci-announcements-notifier
+  namespace: oci-notifier
+spec:
+  # A cada 30 minutos. Anúncios da OCI mudam com baixa frequência;
+  # 30min é folgado sem risco de spam ou custo de API.
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 3600
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: notifier
+              image: ghcr.io/wtfbrubs/oci-announcements-notifier:latest
+              imagePullPolicy: IfNotPresent
+              args:
+                - -config
+                - /etc/notifier/config.yaml
+                - -log-format
+                - json
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: config
+                  mountPath: /etc/notifier
+                  readOnly: true
+                - name: oci-keys
+                  mountPath: /etc/oci
+                  readOnly: true
+                - name: state
+                  mountPath: /var/lib/oci-notifier
+          volumes:
+            - name: config
+              configMap:
+                name: oci-notifier-config
+            - name: oci-keys
+              secret:
+                secretName: oci-notifier-secrets
+                defaultMode: 0400
+            - name: state
+              persistentVolumeClaim:
+                claimName: oci-notifier-state

@@ -1,0 +1,14 @@
+# PVC pequeno pra persistir o state de dedup entre execuções do CronJob.
+# 1Gi é overkill (o JSON tem alguns KB), mas é o mínimo prático em OCI Block Volume.
+# Alternativa: substituir por OCI Object Storage backend no state (roadmap).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: oci-notifier-state
+  namespace: oci-notifier
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
