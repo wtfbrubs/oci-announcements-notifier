@@ -3,14 +3,26 @@ package config
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
 type Config struct {
-	LookaheadDays int       `yaml:"lookahead_days"`
-	StateDir      string    `yaml:"state_dir"`
-	Tenancies     []Tenancy `yaml:"tenancies"`
+	// LookaheadDays: janela pra frente onde procuramos anúncios pelo TimeOneValue
+	// (início da manutenção). Anúncios cuja manutenção não está nesse intervalo
+	// são ignorados.
+	LookaheadDays int `yaml:"lookahead_days"`
+
+	// Lookback: quanto tempo atrás olhamos pelo TimeCreated. Anúncios criados
+	// antes de now-Lookback são ignorados. Isso é o que substitui o state:
+	// a cada execução do CronJob, só vemos anúncios "novos".
+	//
+	// Deve ser: intervalo do CronJob + pequena margem de overlap (ex: 5min)
+	// pra tolerar atrasos de execução.
+	Lookback time.Duration `yaml:"lookback"`
+
+	Tenancies []Tenancy `yaml:"tenancies"`
 }
 
 type Tenancy struct {
@@ -27,9 +39,9 @@ type Tenancy struct {
 // Notifier holds the config for the pluggable delivery Sink.
 // Adding a new backend? Extend factory.go in internal/notify.
 type Notifier struct {
-	Type       string `yaml:"type"`                 // "discord" | "teams"
+	Type       string `yaml:"type"`               // "discord" | "teams"
 	WebhookURL string `yaml:"webhook_url"`
-	Username   string `yaml:"username,omitempty"`   // discord-only, optional
+	Username   string `yaml:"username,omitempty"` // discord-only, optional
 }
 
 func Load(path string) (*Config, error) {
@@ -92,8 +104,8 @@ func (c *Config) applyDefaults() {
 	if c.LookaheadDays == 0 {
 		c.LookaheadDays = 14
 	}
-	if c.StateDir == "" {
-		c.StateDir = "/var/lib/oci-notifier"
+	if c.Lookback == 0 {
+		c.Lookback = 35 * time.Minute
 	}
 	defaultTypes := []string{
 		"ACTION_REQUIRED",

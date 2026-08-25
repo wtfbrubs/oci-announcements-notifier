@@ -11,15 +11,15 @@ import (
 
 	"github.com/wtfbrubs/oci-announcements-notifier/internal/config"
 	"github.com/wtfbrubs/oci-announcements-notifier/internal/notifier"
-	"github.com/wtfbrubs/oci-announcements-notifier/internal/state"
 )
 
 var version = "dev"
 
 func main() {
 	configPath := flag.String("config", "/etc/notifier/config.yaml", "path to config file")
-	dryRun := flag.Bool("dry-run", false, "log Teams payloads instead of sending; do not persist state")
-	fake := flag.Bool("fake", false, "inject one synthetic announcement per tenancy (skips OCI API) — for validating Teams rendering")
+	dryRun := flag.Bool("dry-run", false, "log payloads instead of sending")
+	fake := flag.Bool("fake", false, "inject one synthetic announcement per tenancy (skips OCI API) — for validating rendering")
+	lookback := flag.Duration("lookback", 0, "override config lookback window (e.g. 35m). Only announcements created in this window are considered.")
 	logFormat := flag.String("log-format", "json", "log format: json|text")
 	printVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
@@ -37,22 +37,24 @@ func main() {
 		log.Error("load config", "err", err)
 		os.Exit(1)
 	}
-
-	st, err := state.New(cfg.StateDir)
-	if err != nil {
-		log.Error("init state store", "err", err)
-		os.Exit(1)
+	if *lookback > 0 {
+		cfg.Lookback = *lookback
 	}
+	log.Info("effective config",
+		"lookahead_days", cfg.LookaheadDays,
+		"lookback", cfg.Lookback.String(),
+		"tenancies", len(cfg.Tenancies),
+	)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	r := notifier.New(cfg, st, log, *dryRun, *fake)
+	r := notifier.New(cfg, log, *dryRun, *fake)
 	if err := r.Run(ctx); err != nil {
 		log.Error("run failed", "err", err)
 		os.Exit(1)
 	}
-	log.Info("done", "tenancies", len(cfg.Tenancies))
+	log.Info("done")
 }
 
 func newLogger(format string) *slog.Logger {

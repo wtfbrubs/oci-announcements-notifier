@@ -4,8 +4,8 @@ metadata:
   name: oci-announcements-notifier
   namespace: oci-notifier
 spec:
-  # A cada 30 minutos. Anúncios da OCI mudam com baixa frequência;
-  # 30min é folgado sem risco de spam ou custo de API.
+  # A cada 30 minutos. Se mudar aqui, ajuste também o lookback no config.yaml
+  # (deve ser: intervalo + margem, ex: 30m + 5m = 35m).
   schedule: "*/30 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
@@ -26,7 +26,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: notifier
-              image: ghcr.io/wtfbrubs/oci-announcements-notifier:latest
+              image: ghcr.io/wtfbrubs/oci-announcements-notifier:v0.2.0
               imagePullPolicy: IfNotPresent
               args:
                 - -config
@@ -52,8 +52,6 @@ spec:
                 - name: oci-keys
                   mountPath: /etc/oci
                   readOnly: true
-                - name: state
-                  mountPath: /var/lib/oci-notifier
           volumes:
             - name: config
               configMap:
@@ -61,7 +59,4 @@ spec:
             - name: oci-keys
               secret:
                 secretName: oci-notifier-secrets
-                defaultMode: 0400
-            - name: state
-              persistentVolumeClaim:
-                claimName: oci-notifier-state
+                defaultMode: 0440

@@ -13,7 +13,7 @@ import (
 )
 
 // Announcement is the trimmed, provider-agnostic view of an OCI announcement
-// the notifier passes downstream (to Teams sender, state store, etc).
+// the notifier passes downstream (to Teams sender, etc).
 type Announcement struct {
 	ID                    string
 	Type                  string
@@ -59,15 +59,23 @@ func New(t config.Tenancy) (*Client, error) {
 	return &Client{tenancy: t, sdk: sdk}, nil
 }
 
-// List returns announcements whose TimeOneValue (start of maintenance window)
-// falls between now and now+lookahead. Handles pagination transparently.
+// List returns announcements that pass three client-side filters:
+//   - TimeOneValue (start of maintenance window) is in [now, now+lookahead]
+//   - TimeCreated  is in [now-lookback, now]
+//   - LifecycleState is ACTIVE (enforced server-side)
 //
-// The OCI ListAnnouncements API doesn't support server-side time filtering
-// on TimeOneValue, so we page through everything active and filter client-side.
-// Volume is tiny (dozens per tenancy at most) — safe.
-func (c *Client) List(ctx context.Context, lookahead time.Duration) ([]Announcement, error) {
+// The lookback filter is what makes this app stateless: each cron run only
+// looks at announcements created since the last run (plus a small overlap),
+// so we don't need to persist "already-notified" IDs.
+//
+// The OCI ListAnnouncements API doesn't support server-side time filtering,
+// so we page through everything active and filter client-side. Volume is tiny
+// (a few dozen per tenancy at most).
+func (c *Client) List(ctx context.Context, lookahead, lookback time.Duration) ([]Announcement, error) {
 	now := time.Now().UTC()
-	cutoff := now.Add(lookahead)
+	windowStart := now
+	windowEnd := now.Add(lookahead)
+	createdAfter := now.Add(-lookback)
 
 	var out []Announcement
 	var page *string
@@ -85,11 +93,17 @@ func (c *Client) List(ctx context.Context, lookahead time.Duration) ([]Announcem
 		}
 		for _, s := range resp.Items {
 			a := toAnnouncement(s)
+
+			// Skip announcements without a maintenance window (banners, general info).
 			if a.TimeOneValue.IsZero() {
-				// No maintenance window — usually a general info/banner; skip.
 				continue
 			}
-			if a.TimeOneValue.Before(now) || a.TimeOneValue.After(cutoff) {
+			// Skip if maintenance is outside our lookahead.
+			if a.TimeOneValue.Before(windowStart) || a.TimeOneValue.After(windowEnd) {
+				continue
+			}
+			// Skip if not created recently (this is the stateless dedup mechanism).
+			if a.TimeCreated.Before(createdAfter) {
 				continue
 			}
 			out = append(out, a)

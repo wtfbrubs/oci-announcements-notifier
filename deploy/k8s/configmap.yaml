@@ -1,5 +1,5 @@
-# Config sem credenciais — só shape multi-tenancy e paths.
-# As chaves PEM e o webhook Teams entram via Secret (secret-example.yaml).
+# Config sem credenciais — só shape multi-tenancy.
+# As chaves PEM e o webhook entram via Secret (secret-example.yaml).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -8,7 +8,7 @@ metadata:
 data:
   config.yaml: |
     lookahead_days: 14
-    state_dir: /var/lib/oci-notifier
+    lookback: 35m
 
     tenancies:
       - name: nativos
@@ -17,7 +17,10 @@ data:
         fingerprint: REPLACE_FINGERPRINT
         region: sa-saopaulo-1
         private_key_path: /etc/oci/nativos.pem
-        teams_webhook_url: REPLACE_WEBHOOK_URL
+        notifier:
+          type: discord
+          webhook_url: REPLACE_WEBHOOK_URL
+          username: OCI Announcements
         announcement_types:
           - ACTION_REQUIRED
           - EMERGENCY_CHANGE

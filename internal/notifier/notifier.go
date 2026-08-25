@@ -8,19 +8,17 @@ import (
 	"github.com/wtfbrubs/oci-announcements-notifier/internal/config"
 	"github.com/wtfbrubs/oci-announcements-notifier/internal/notify"
 	"github.com/wtfbrubs/oci-announcements-notifier/internal/ociclient"
-	"github.com/wtfbrubs/oci-announcements-notifier/internal/state"
 )
 
 type Runner struct {
 	cfg    *config.Config
-	state  *state.Store
 	log    *slog.Logger
 	dryRun bool
 	fake   bool
 }
 
-func New(cfg *config.Config, st *state.Store, log *slog.Logger, dryRun, fake bool) *Runner {
-	return &Runner{cfg: cfg, state: st, log: log, dryRun: dryRun, fake: fake}
+func New(cfg *config.Config, log *slog.Logger, dryRun, fake bool) *Runner {
+	return &Runner{cfg: cfg, log: log, dryRun: dryRun, fake: fake}
 }
 
 func (r *Runner) Run(ctx context.Context) error {
@@ -41,9 +39,9 @@ func (r *Runner) runTenancy(ctx context.Context, t config.Tenancy) error {
 		return err
 	}
 
-	var all []ociclient.Announcement
+	var candidates []ociclient.Announcement
 	if r.fake {
-		all = []ociclient.Announcement{fakeAnnouncement(t.Name)}
+		candidates = []ociclient.Announcement{fakeAnnouncement(t.Name)}
 		log.Info("using fake announcement (skipping OCI API)")
 	} else {
 		oci, err := ociclient.New(t)
@@ -51,47 +49,33 @@ func (r *Runner) runTenancy(ctx context.Context, t config.Tenancy) error {
 			return err
 		}
 		lookahead := time.Duration(r.cfg.LookaheadDays) * 24 * time.Hour
-		all, err = oci.List(ctx, lookahead)
+		candidates, err = oci.List(ctx, lookahead, r.cfg.Lookback)
 		if err != nil {
 			return err
 		}
 	}
 
 	typeAllow := toSet(t.AnnouncementTypes)
-	var sent, skipped, filtered int
+	var sent, filtered int
 
-	for _, a := range all {
+	for _, a := range candidates {
 		if _, ok := typeAllow[a.Type]; !ok {
 			filtered++
-			continue
-		}
-		seen, err := r.state.Seen(t.Name, a.ID)
-		if err != nil {
-			log.Error("state.Seen failed", "id", a.ID, "err", err)
-			continue
-		}
-		if seen {
-			skipped++
 			continue
 		}
 		if err := sink.Send(ctx, a); err != nil {
 			log.Error("sink.Send failed", "sink", sink.Name(), "id", a.ID, "err", err)
 			continue
 		}
-		if !r.dryRun {
-			if err := r.state.Mark(t.Name, a.ID); err != nil {
-				log.Error("state.Mark failed", "id", a.ID, "err", err)
-			}
-		}
 		sent++
 	}
 
 	log.Info("tenancy done",
 		"sink", sink.Name(),
-		"total", len(all),
+		"candidates", len(candidates),
 		"sent", sent,
-		"skipped_seen", skipped,
 		"filtered_type", filtered,
+		"lookback", r.cfg.Lookback.String(),
 		"dry_run", r.dryRun,
 	)
 	return nil

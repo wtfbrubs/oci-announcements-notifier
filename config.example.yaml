@@ -1,8 +1,13 @@
 # Exemplo de configuração — copie para config.yaml e preencha.
 # Nunca comitar config.yaml com credenciais reais.
 
-lookahead_days: 14                    # janela pra frente pra procurar anúncios
-state_dir: /var/lib/oci-notifier      # persiste dedup entre execuções
+# Janela pra frente onde procuramos anúncios pelo início da manutenção (TimeOneValue).
+lookahead_days: 14
+
+# Janela pra trás pelo TimeCreated do anúncio — é o mecanismo stateless de dedup.
+# Deve ser: intervalo do CronJob + margem (ex: 30m + 5m = 35m).
+# Trocou a schedule do CronJob? Ajuste aqui também.
+lookback: 35m
 
 tenancies:
   # Exemplo 1: Discord (bom pra dev/homolab)
